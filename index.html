@@ -21,14 +21,29 @@
 const $=id=>document.getElementById(id);let apiKey='';const base='https://benx.goatcounter.com/api/v0';
 const fmt=n=>new Intl.NumberFormat('de-DE').format(Number(n)||0);
 function dateRange(){const end=new Date();end.setMinutes(0,0,0);const start=new Date(end);start.setDate(start.getDate()-Number($('period').value));return {start:start.toISOString(),end:end.toISOString()}}
-async function api(path){const r=await fetch(base+path,{headers:{'Authorization':'Bearer '+apiKey,'Content-Type':'application/json'}});let data;try{data=await r.json()}catch{throw new Error('Die API hat keine lesbare Antwort geliefert.')}if(!r.ok)throw new Error(data.error||'API-Fehler '+r.status);return data}
+let lastApiRequest=0;
+async function api(path){
+  // GoatCounter erlaubt standardmäßig höchstens 4 API-Anfragen pro Sekunde.
+  // Wir halten zwischen den Anfragen bewusst Abstand, statt sie parallel zu senden.
+  const wait=Math.max(0,350-(Date.now()-lastApiRequest));
+  if(wait) await new Promise(resolve=>setTimeout(resolve,wait));
+  const r=await fetch(base+path,{headers:{'Authorization':'Bearer '+apiKey,'Content-Type':'application/json'}});
+  lastApiRequest=Date.now();
+  let data;try{data=await r.json()}catch{throw new Error('Die API hat keine lesbare Antwort geliefert.')}
+  if(!r.ok)throw new Error(data.error||'API-Fehler '+r.status);
+  return data
+}
 function query(){const d=dateRange();return '?start='+encodeURIComponent(d.start)+'&end='+encodeURIComponent(d.end)}
 function drawBars(stats){const el=$('chart');el.innerHTML='';const rows=(stats||[]).slice(-30);const max=Math.max(1,...rows.map(x=>Number(x.daily)||0));if(!rows.length){el.innerHTML='<div class="empty">Für diesen Zeitraum liegen keine Tageswerte vor.</div>';return}rows.forEach(x=>{const w=document.createElement('div');w.className='barwrap';const b=document.createElement('div');b.className='bar';b.style.height=Math.max(1,(Number(x.daily)||0)/max*100)+'%';b.title=(x.day||'')+': '+fmt(x.daily);const l=document.createElement('span');l.textContent=(x.day||'').slice(5);w.append(b,l);el.append(w)})}
 function drawList(id,items,labelFn){const el=$(id);el.innerHTML='';const rows=(items||[]).slice(0,8);if(!rows.length){el.innerHTML='<div class="empty">Keine Daten vorhanden.</div>';return}const max=Math.max(1,...rows.map(x=>Number(x.count)||0));rows.forEach(x=>{const wrap=document.createElement('div');wrap.className='item';const left=document.createElement('div');const name=document.createElement('div');name.className='itemname';name.textContent=labelFn(x);const track=document.createElement('div');track.className='track';const fill=document.createElement('i');fill.style.width=Math.max(1,(Number(x.count)||0)/max*100)+'%';track.append(fill);left.append(name,track);const count=document.createElement('div');count.className='count';count.textContent=fmt(x.count);wrap.append(left,count);el.append(wrap)})}
 function setStatus(msg,kind=''){ $('status').textContent=msg;$('status').className='status '+kind }
 async function load(){if(!apiKey){setStatus('Bitte zuerst den API-Schlüssel eingeben.','err');return}$('refresh').disabled=true;setStatus('Daten werden geladen …');try{
 const q=query();
-const [total,hits,countries,browsers]=await Promise.all([api('/stats/total'+q),api('/stats/hits'+q+'&limit=100'),api('/stats/locations'+q+'&limit=10'),api('/stats/browsers'+q+'&limit=10')]);
+// Nacheinander laden, damit die GoatCounter-Rate-Limits nicht ausgelöst werden.
+const total=await api('/stats/total'+q);
+const hits=await api('/stats/hits'+q+'&limit=100');
+const countries=await api('/stats/locations'+q+'&limit=10');
+const browsers=await api('/stats/browsers'+q+'&limit=10');
 const hitRows=hits.hits||[];const pano=hitRows.filter(x=>String(x.path||'').startsWith('/panorama/'));const main=hitRows.filter(x=>!String(x.path||'').startsWith('/panorama/'));
 const totalVisitors=total.total??hits.total??0;const mainCount=main.reduce((s,x)=>s+(Number(x.count)||0),0);const panoCount=pano.reduce((s,x)=>s+(Number(x.count)||0),0);
 $('visitors').textContent=fmt(totalVisitors);$('tourvisitors').textContent=fmt(mainCount);$('panocount').textContent=fmt(panoCount);$('roomcount').textContent=fmt(pano.length);
