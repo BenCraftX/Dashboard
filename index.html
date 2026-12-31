@@ -8,7 +8,7 @@
 </style></head>
 <body><main class="wrap">
 <header class="top"><div class="brand"><div class="logo">⌂</div><div><div class="eyebrow">BESUCHERSTATISTIK</div><div class="title">Panotour Analytics</div><div class="sub">Dein persönliches Dashboard für benx.goatcounter.com</div></div></div><div class="actions"><button class="secondary" id="logout">Schlüssel löschen</button><button id="refresh">↻ Aktualisieren</button></div></header>
-<section class="panel connect"><div class="connectrow"><div class="field"><label for="token">GoatCounter API-Schlüssel</label><input id="token" type="password" placeholder="API-Schlüssel hier einfügen" autocomplete="off"></div><div class="field" style="flex:0 0 180px"><label for="period">Zeitraum</label><select id="period"><option value="7">Letzte 7 Tage</option><option value="30" selected>Letzte 30 Tage</option><option value="90">Letzte 90 Tage</option><option value="365">Letzte 12 Monate</option></select></div><button id="connect">Verbinden</button></div><p class="hint">Den Schlüssel findest du in GoatCounter unter deinem Benutzernamen → API. Er wird von dieser Seite nicht gespeichert und bleibt nur bis zum Schließen des Tabs im Arbeitsspeicher.</p><div id="status" class="status">Noch nicht verbunden.</div></section>
+<section class="panel connect"><div class="connectrow"><div class="field"><label for="token">GoatCounter API-Schlüssel</label><input id="token" type="password" placeholder="API-Schlüssel hier einfügen" autocomplete="off"></div><div class="field" style="flex:0 0 180px"><label for="period">Zeitraum</label><select id="period"><option value="7">Letzte 7 Tage</option><option value="30" selected>Letzte 30 Tage</option><option value="90">Letzte 90 Tage</option><option value="365">Letzte 12 Monate</option></select></div><button id="connect">Verbinden</button></div><label style="display:flex;align-items:center;gap:8px;margin-top:12px;font-size:13px;color:var(--muted)"><input id="remember" type="checkbox" checked> API-Schlüssel auf diesem Gerät merken</label><p class="hint">Wenn aktiviert, wird der Schlüssel nur im lokalen Browser dieses Geräts gespeichert – nicht in GitHub und nicht für andere Besucher. Mit „Schlüssel löschen“ kannst du ihn jederzeit entfernen.</p><div id="status" class="status">Noch nicht verbunden.</div></section>
 <div id="dashboard" class="hidden">
 <div class="grid"><div class="metric"><div class="label">Besucher gesamt im Zeitraum</div><div class="value" id="visitors">–</div><div class="note">laut GoatCounter</div></div><div class="metric"><div class="label">Besucher auf der Panotour</div><div class="value" id="tourvisitors">–</div><div class="note">Hauptseite ohne Panorama-Events</div></div><div class="metric"><div class="label">Panorama-Aufrufe</div><div class="value" id="panocount">–</div><div class="note">erfasste Raumwechsel</div></div><div class="metric"><div class="label">Erfasste Panorama-Räume</div><div class="value" id="roomcount">–</div><div class="note">unterschiedliche Räume mit Aufrufen</div></div></div>
 <div class="cols"><section class="panel"><h2>Besucherentwicklung</h2><div id="chart" class="chart"></div><div class="legend">Tägliche Besucher (GoatCounter-Angaben)</div></section><section class="panel"><h2>Meistbesuchte Panoramen</h2><div id="rooms" class="list"><div class="empty">Noch keine Daten geladen.</div></div></section></div>
@@ -18,7 +18,7 @@
 </main>
 <script>
 (()=>{
-const $=id=>document.getElementById(id);let apiKey='';const base='https://benx.goatcounter.com/api/v0';
+const $=id=>document.getElementById(id);let apiKey='';const base='https://benx.goatcounter.com/api/v0';const TOKEN_STORAGE_KEY='panotour_analytics_goatcounter_token';
 const fmt=n=>new Intl.NumberFormat('de-DE').format(Number(n)||0);
 function dateRange(){const end=new Date();end.setMinutes(0,0,0);const start=new Date(end);start.setDate(start.getDate()-Number($('period').value));return {start:start.toISOString(),end:end.toISOString()}}
 let lastApiRequest=0;
@@ -36,6 +36,7 @@ async function api(path){
 function query(){const d=dateRange();return '?start='+encodeURIComponent(d.start)+'&end='+encodeURIComponent(d.end)}
 function drawBars(stats){const el=$('chart');el.innerHTML='';const rows=(stats||[]).slice(-30);const max=Math.max(1,...rows.map(x=>Number(x.daily)||0));if(!rows.length){el.innerHTML='<div class="empty">Für diesen Zeitraum liegen keine Tageswerte vor.</div>';return}rows.forEach(x=>{const w=document.createElement('div');w.className='barwrap';const b=document.createElement('div');b.className='bar';b.style.height=Math.max(1,(Number(x.daily)||0)/max*100)+'%';b.title=(x.day||'')+': '+fmt(x.daily);const l=document.createElement('span');l.textContent=(x.day||'').slice(5);w.append(b,l);el.append(w)})}
 function drawList(id,items,labelFn){const el=$(id);el.innerHTML='';const rows=(items||[]).slice(0,8);if(!rows.length){el.innerHTML='<div class="empty">Keine Daten vorhanden.</div>';return}const max=Math.max(1,...rows.map(x=>Number(x.count)||0));rows.forEach(x=>{const wrap=document.createElement('div');wrap.className='item';const left=document.createElement('div');const name=document.createElement('div');name.className='itemname';name.textContent=labelFn(x);const track=document.createElement('div');track.className='track';const fill=document.createElement('i');fill.style.width=Math.max(1,(Number(x.count)||0)/max*100)+'%';track.append(fill);left.append(name,track);const count=document.createElement('div');count.className='count';count.textContent=fmt(x.count);wrap.append(left,count);el.append(wrap)})}
+function safeDecode(value){try{return decodeURIComponent(value)}catch{return value}}
 function setStatus(msg,kind=''){ $('status').textContent=msg;$('status').className='status '+kind }
 async function load(){if(!apiKey){setStatus('Bitte zuerst den API-Schlüssel eingeben.','err');return}$('refresh').disabled=true;setStatus('Daten werden geladen …');try{
 const q=query();
@@ -44,15 +45,38 @@ const total=await api('/stats/total'+q);
 const hits=await api('/stats/hits'+q+'&limit=100');
 const countries=await api('/stats/locations'+q+'&limit=10');
 const browsers=await api('/stats/browsers'+q+'&limit=10');
-const hitRows=hits.hits||[];const pano=hitRows.filter(x=>String(x.path||'').startsWith('/panorama/'));const main=hitRows.filter(x=>!String(x.path||'').startsWith('/panorama/'));
+const hitRows=hits.hits||[];
+// GoatCounter-Events haben event:true und ihr Name darf NICHT mit "/" beginnen.
+// Unterstütze zusätzlich ältere Testdaten mit dem früheren "/panorama/"-Muster.
+const isPanoramaEvent=x=>x.event===true || /^panorama:/i.test(String(x.path||'')) || String(x.path||'').toLowerCase().includes('/panorama/');
+const pano=hitRows.filter(isPanoramaEvent);
+const main=hitRows.filter(x=>!isPanoramaEvent(x));
 const totalVisitors=total.total??hits.total??0;const mainCount=main.reduce((s,x)=>s+(Number(x.count)||0),0);const panoCount=pano.reduce((s,x)=>s+(Number(x.count)||0),0);
 $('visitors').textContent=fmt(totalVisitors);$('tourvisitors').textContent=fmt(mainCount);$('panocount').textContent=fmt(panoCount);$('roomcount').textContent=fmt(pano.length);
 const daily=total.stats||[];drawBars(daily);
 const sorted=pano.slice().sort((a,b)=>(Number(b.count)||0)-(Number(a.count)||0));
-const roomItems=sorted.map(x=>({count:x.count,name:(x.path||'').replace(/^\/panorama\//,'')}));drawList('rooms',roomItems,x=>decodeURIComponent(x.name));
-const tbody=$('roomtable');tbody.innerHTML='';if(!sorted.length){tbody.innerHTML='<tr><td colspan="2" class="empty">Noch keine Panorama-Ereignisse gefunden. Prüfe, ob die Raumwechsel bereits erfasst wurden.</td></tr>'}else sorted.forEach(x=>{const tr=document.createElement('tr'),td1=document.createElement('td'),td2=document.createElement('td');td1.textContent=decodeURIComponent((x.path||'').replace(/^\/panorama\//,''));td2.textContent=fmt(x.count);tr.append(td1,td2);tbody.append(tr)});
+const roomItems=sorted.map(x=>({count:x.count,name:String(x.path||'').replace(/^panorama:/i,'').replace(/^\/panorama\//i,'')}));drawList('rooms',roomItems,x=>safeDecode(x.name));
+const tbody=$('roomtable');tbody.innerHTML='';if(!sorted.length){tbody.innerHTML='<tr><td colspan="2" class="empty">Noch keine Panorama-Ereignisse gefunden. Prüfe, ob die Raumwechsel bereits erfasst wurden.</td></tr>'}else sorted.forEach(x=>{const tr=document.createElement('tr'),td1=document.createElement('td'),td2=document.createElement('td');td1.textContent=safeDecode(String(x.path||'').replace(/^panorama:/i,'').replace(/^\/panorama\//i,''));td2.textContent=fmt(x.count);tr.append(td1,td2);tbody.append(tr)});
 drawList('countries',countries.stats||[],x=>x.name||'Unbekannt');drawList('browsers',browsers.stats||[],x=>x.name||'Unbekannt');$('dashboard').classList.remove('hidden');setStatus('Erfolgreich verbunden · zuletzt aktualisiert: '+new Date().toLocaleTimeString('de-DE'),'ok');
 }catch(e){$('dashboard').classList.add('hidden');setStatus('Fehler: '+e.message+' — Prüfe API-Schlüssel und Berechtigungen. Falls der Browser CORS blockiert, benötigen wir einen kleinen sicheren Vermittlungsdienst.','err')}finally{$('refresh').disabled=false}}
-$('connect').addEventListener('click',()=>{apiKey=$('token').value.trim();load()});$('refresh').addEventListener('click',load);$('period').addEventListener('change',()=>{if(apiKey)load()});$('logout').addEventListener('click',()=>{apiKey='';$('token').value='';$('dashboard').classList.add('hidden');setStatus('API-Schlüssel aus dem Arbeitsspeicher entfernt.')});
+$('connect').addEventListener('click',()=>{
+  apiKey=$('token').value.trim();
+  if(!apiKey){setStatus('Bitte zuerst den API-Schlüssel eingeben.','err');return}
+  if($('remember').checked){try{localStorage.setItem(TOKEN_STORAGE_KEY,apiKey)}catch(e){setStatus('Der Browser konnte den Schlüssel nicht lokal speichern.','err');return}}
+  else {try{localStorage.removeItem(TOKEN_STORAGE_KEY)}catch(e){}}
+  load()
+});
+$('refresh').addEventListener('click',load);
+$('period').addEventListener('change',()=>{if(apiKey)load()});
+$('logout').addEventListener('click',()=>{
+  apiKey='';$('token').value='';
+  try{localStorage.removeItem(TOKEN_STORAGE_KEY)}catch(e){}
+  $('dashboard').classList.add('hidden');setStatus('API-Schlüssel aus diesem Browser gelöscht.')
+});
+// Einen zuvor gespeicherten Schlüssel wieder einsetzen und automatisch verbinden.
+try{
+  const saved=localStorage.getItem(TOKEN_STORAGE_KEY);
+  if(saved){apiKey=saved;$('token').value=saved;$('remember').checked=true;load()}
+}catch(e){}
 })();
 </script></body></html>
